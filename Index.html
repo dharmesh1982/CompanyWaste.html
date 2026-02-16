@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>EPR Permanent Ledger Bot</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        :root { 
+            --Recycling: #10b981; --EOL: #f59e0b; --BWM: #3b82f6; --Tayer: #64748b;
+            --active-color: #10b981; --bg: #f8fafc;
+        }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); margin: 0; padding: 20px; transition: 0.3s; }
+        .container { max-width: 1400px; margin: auto; }
+        
+        /* Stats Dashboard */
+        .dashboard { display: grid; grid-template-columns: repeat(4, 1fr); gap: 15px; margin-bottom: 20px; }
+        .stat-card { background: white; padding: 15px; border-radius: 10px; border-left: 5px solid var(--active-color); box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        .stat-card h4 { margin: 0; font-size: 0.7rem; color: #64748b; text-transform: uppercase; }
+        .stat-card p { margin: 5px 0 0; font-size: 1.2rem; font-weight: bold; }
+
+        /* Tabs */
+        .tabs { display: flex; gap: 10px; margin-bottom: 20px; background: #fff; padding: 10px; border-radius: 10px; }
+        .tab { flex: 1; padding: 12px; border: none; border-radius: 6px; cursor: pointer; font-weight: bold; background: #f1f5f9; color: #64748b; }
+        .tab.active { color: white; }
+        .tab[data-cat="Recycling"].active { background: var(--Recycling); }
+        .tab[data-cat="EOL"].active { background: var(--EOL); }
+        .tab[data-cat="BWM"].active { background: var(--BWM); }
+        .tab[data-cat="Tayer"].active { background: var(--Tayer); }
+
+        /* Layout */
+        .grid { display: grid; grid-template-columns: 350px 1fr; gap: 20px; }
+        .card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        
+        .form-group { margin-bottom: 15px; }
+        label { display: block; font-size: 0.75rem; font-weight: bold; margin-bottom: 5px; color: #475569; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #e2e8f0; border-radius: 6px; box-sizing: border-box; }
+        
+        .btn-save { width: 100%; padding: 12px; border: none; border-radius: 6px; color: white; font-weight: bold; cursor: pointer; background: var(--active-color); }
+        
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; }
+        th { background: #f8fafc; text-align: left; padding: 12px; border-bottom: 2px solid #e2e8f0; }
+        td { padding: 12px; border-bottom: 1px solid #f1f5f9; }
+        .badge { padding: 3px 7px; border-radius: 4px; font-size: 0.7rem; background: #e0e7ff; color: #4338ca; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 20px;">
+        <h2 id="headerTitle">Waste Management Ledger</h2>
+        <div>
+            <button onclick="exportToExcel()" style="padding:10px; background:#10b981; color:white; border:none; border-radius:5px; cursor:pointer;">📥 Download Excel Backup</button>
+            <button onclick="clearHistory()" style="padding:10px; background:#ef4444; color:white; border:none; border-radius:5px; cursor:pointer; margin-left:10px;">🗑️ Clear All Data</button>
+        </div>
+    </div>
+
+    <div class="dashboard">
+        <div class="stat-card" style="border-color: var(--Recycling)"><h4>Recycling</h4><p id="total-Recycling">0 MT</p></div>
+        <div class="stat-card" style="border-color: var(--EOL)"><h4>EOL</h4><p id="total-EOL">0 MT</p></div>
+        <div class="stat-card" style="border-color: var(--BWM)"><h4>BWM</h4><p id="total-BWM">0 MT</p></div>
+        <div class="stat-card" style="border-color: var(--Tayer)"><h4>Tyre Waste</h4><p id="total-Tayer">0 MT</p></div>
+    </div>
+
+    <div class="tabs">
+        <button class="tab active" data-cat="Recycling" onclick="setTab('Recycling')">Recycling</button>
+        <button class="tab" data-cat="EOL" onclick="setTab('EOL')">EOL</button>
+        <button class="tab" data-cat="BWM" onclick="setTab('BWM')">BWM</button>
+        <button class="tab" data-cat="Tayer" onclick="setTab('Tayer')">Tyre Waste</button>
+    </div>
+
+    <div class="grid">
+        <div class="card">
+            <h3 id="formTitle" style="margin-top:0; color: var(--active-color)">New Recycling Entry</h3>
+            <form id="wasteForm">
+                <div class="form-group">
+                    <label>Category List</label>
+                    <select id="f-subcat"></select>
+                </div>
+                <div class="form-group">
+                    <label>Supplier Name</label>
+                    <input type="text" id="f-supplier" placeholder="Company name..." required>
+                </div>
+                <div class="form-group">
+                    <label>Quantity (MT)</label>
+                    <input type="number" step="0.01" id="f-qty" required>
+                </div>
+                <div class="form-group">
+                    <label>Rate (₹)</label>
+                    <input type="number" step="0.01" id="f-rate" required>
+                </div>
+                <button type="submit" class="btn-save" id="saveBtn">💾 Save Entry</button>
+            </form>
+        </div>
+
+        <div class="card">
+            <h3 style="margin-top:0;">Entry History (Last 100 Records)</h3>
+            <div style="overflow-x:auto;">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th>Category</th>
+                            <th>Supplier</th>
+                            <th>Quantity</th>
+                            <th>Rate</th>
+                            <th>Total Amount</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    let db;
+    let currentTab = 'Recycling';
+    const subOptions = {
+        'Recycling': ['Cat-1', 'Cat-2', 'Cat-3'],
+        'EOL': ['Cat-1', 'Cat-2', 'Cat-3'],
+        'BWM': ['BWM-General'],
+        'Tayer': ['Tyre-Waste-Standard']
+    };
+
+    // 1. DATABASE SETUP (IndexedDB)
+    const request = indexedDB.open("EPR_Final_Storage", 1);
+    
+    request.onupgradeneeded = (e) => {
+        db = e.target.result;
+        if (!db.objectStoreNames.contains("entries")) {
+            db.createObjectStore("entries", { keyPath: "id", autoIncrement: true });
+        }
+    };
+
+    request.onsuccess = (e) => {
+        db = e.target.result;
+        setTab('Recycling'); // Start here
+    };
+
+    // 2. TAB SWITCHING LOGIC
+    function setTab(cat) {
+        currentTab = cat;
+        const color = getComputedStyle(document.documentElement).getPropertyValue('--' + cat);
+        document.documentElement.style.setProperty('--active-color', color);
+        
+        // Update Form UI
+        document.getElementById('formTitle').innerText = `New ${cat} Entry`;
+        document.getElementById('saveBtn').style.background = color;
+        
+        // Update Tab Buttons
+        document.querySelectorAll('.tab').forEach(t => {
+            t.classList.toggle('active', t.getAttribute('data-cat') === cat);
+        });
+
+        // Update Dropdown
+        const select = document.getElementById('f-subcat');
+        select.innerHTML = subOptions[cat].map(o => `<option value="${o}">${o}</option>`).join('');
+
+        refreshData();
+    }
+
+    // 3. SAVE DATA (Adds to previous entries)
+    document.getElementById('wasteForm').onsubmit = (e) => {
+        e.preventDefault();
+        
+        const entry = {
+            mainCat: currentTab,
+            subCat: document.getElementById('f-subcat').value,
+            supplier: document.getElementById('f-supplier').value,
+            qty: parseFloat(document.getElementById('f-qty').value) || 0,
+            rate: parseFloat(document.getElementById('f-rate').value) || 0,
+            date: new Date().toLocaleDateString('en-GB')
+        };
+
+        const transaction = db.transaction(["entries"], "readwrite");
+        const store = transaction.objectStore("entries");
+        store.add(entry);
+
+        transaction.oncomplete = () => {
+            document.getElementById('wasteForm').reset();
+            refreshData();
+        };
+    };
+
+    // 4. REFRESH UI (Keeps everything in list)
+    function refreshData() {
+        const transaction = db.transaction(["entries"], "readonly");
+        const store = transaction.objectStore("entries");
+        const getAll = store.getAll();
+
+        getAll.onsuccess = () => {
+            const data = getAll.result;
+            
+            // Calculate Dashboard Totals
+            const totals = { Recycling: 0, EOL: 0, BWM: 0, Tayer: 0 };
+            data.forEach(item => { totals[item.mainCat] += item.qty; });
+            for (let cat in totals) {
+                document.getElementById('total-' + cat).innerText = totals[cat].toFixed(2) + " MT";
+            }
+
+            // Filter table to show current tab entries first
+            const filtered = data.filter(i => i.mainCat === currentTab).reverse();
+            const body = document.getElementById('tableBody');
+            body.innerHTML = filtered.map(item => `
+                <tr>
+                    <td>${item.date}</td>
+                    <td><span class="badge">${item.subCat}</span></td>
+                    <td><b>${item.supplier}</b></td>
+                    <td>${item.qty} MT</td>
+                    <td>₹${item.rate}</td>
+                    <td style="font-weight:bold; color:var(--active-color)">₹${(item.qty * item.rate).toLocaleString()}</td>
+                </tr>
+            `).join('');
+        };
+    }
+
+    // 5. EXPORT & CLEAR
+    function exportToExcel() {
+        const transaction = db.transaction(["entries"], "readonly");
+        transaction.objectStore("entries").getAll().onsuccess = (e) => {
+            const ws = XLSX.utils.json_to_sheet(e.target.result);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "WasteRecords");
+            XLSX.writeFile(wb, "EPR_Full_Database_Backup.xlsx");
+        };
+    }
+
+    function clearHistory() {
+        if(confirm("Are you sure? This will delete ALL stored data permanently!")) {
+            const tx = db.transaction(["entries"], "readwrite");
+            tx.objectStore("entries").clear();
+            tx.oncomplete = () => { location.reload(); };
+        }
+    }
+</script>
+</body>
+</html>
